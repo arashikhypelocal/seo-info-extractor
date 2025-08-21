@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>SEO Information Extractor</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <style>
+    :root{
+      --bg:#f5f7fb; --panel:#ffffff; --ink:#1a1a1a; --muted:#555;
+      --border:rgba(0,0,0,.15); --brand:#4a80ff; --brand2:#45d0ff;
+      --success:#4caf50;
+    }
+    *{box-sizing:border-box}
+    body{
+      margin:0; font:16px/1.55 system-ui, -apple-system, Segoe UI, Roboto, Inter, Arial, sans-serif;
+      color:var(--ink); background:var(--bg);
+    }
+    .wrap{max-width:980px;margin:auto;padding:20px}
+    header{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+    h1{margin:0;font-size:clamp(20px,2.8vw,30px)}
+    .hint{color:var(--muted);font-size:13px}
+    .card{background:var(--panel); border:1px solid var(--border); border-radius:16px; padding:16px; box-shadow:0 4px 8px rgba(0,0,0,.05)}
+    .grid{display:grid;gap:16px;grid-template-columns:1fr 1fr}
+    @media (max-width:820px){.grid{grid-template-columns:1fr}}
+    .drop{
+      border:2px dashed var(--border); border-radius:14px; padding:20px; min-height:120px;
+      display:flex; align-items:center; justify-content:center; text-align:center; cursor:pointer;
+      transition:.3s border-color,.3s background,.3s color
+    }
+    .drop.dragover{border-color:var(--brand2); background:rgba(69,208,255,.1)}
+    .drop.added{border-color:var(--success); background:rgba(76,175,80,.1); color:var(--success); font-weight:bold}
+    textarea{
+      width:100%; min-height:140px; background:#fafafa; color:var(--ink);
+      border:1px solid var(--border); border-radius:12px; padding:12px; resize:vertical
+    }
+    .row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+    .pill{display:inline-flex;gap:8px;align-items:center;padding:6px 10px;border-radius:999px;border:1px solid var(--border);background:#f0f3f9}
+    .controls{display:flex;gap:10px;flex-wrap:wrap}
+    .btn{
+      appearance:none; border:1px solid var(--border); background:#f8f9fc; color:var(--ink);
+      padding:10px 14px; border-radius:12px; font-weight:700; cursor:pointer;
+      transition:.2s transform,.2s border-color,.2s background
+    }
+    .btn:hover{transform:translateY(-1px); border-color:var(--brand)}
+    .btn.primary{background:linear-gradient(135deg,var(--brand),var(--brand2)); border:none; color:#fff}
+    pre{
+      margin:0; white-space:pre-wrap; word-break:break-word; background:#fafafa;
+      border:1px solid var(--border); border-radius:12px; padding:14px; max-height:360px; overflow:auto
+    }
+    footer{margin-top:24px;text-align:center;color:var(--muted);font-size:13px}
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <h1>SEO Information Extractor</h1>
+    </header>
+
+    <section class="card">
+      <div class="grid">
+        <div>
+          <div id="drop" class="drop" tabindex="0">
+            <div>
+              <strong>Drop your <code>.txt</code> file here</strong><br>
+              <span class="hint">or click to choose a file, or paste below</span>
+            </div>
+          </div>
+          <div class="hint" style="margin-top:8px">Or paste content below:</div>
+          <textarea id="pasteArea" placeholder='Paste lines like:
+{
+    "title": "Best Calgary Roofing Companies",
+    "create_time": 1755790426.905536,
+    "update_time": 1755790438.622881,
+    "mapping": {
+        "client-created-root": {
+            "id": "client-created-root",
+            "message": null,
+            "parent": null,
+            "children": ['></textarea>
+        </div>
+
+        <div>
+          <div class="row" style="margin-bottom:8px">
+            <span class="pill">matches: <strong id="countAll">0</strong></span>
+            <span class="pill">titles: <strong id="countTitle">0</strong></span>
+            <span class="pill">urls: <strong id="countUrl">0</strong></span>
+            <span class="pill">snippets: <strong id="countSnippet">0</strong></span>
+            <span class="pill">matched: <strong id="countMatched">0</strong></span>
+            <span class="pill">alt: <strong id="countAlt">0</strong></span>
+          </div>
+
+          <div class="controls">
+            <label class="row">
+              <input id="dedupe" type="checkbox" checked>
+              <span class="hint">Remove duplicates</span>
+            </label>
+            <label class="row">
+              <input id="normalizeQuotes" type="checkbox" checked>
+              <span class="hint">Normalize smart quotes</span>
+            </label>
+            <button class="btn primary" id="runBtn">Extract</button>
+            <button class="btn" id="downloadBtn">Download extracted.txt</button>
+            <button class="btn" id="clearBtn">Clear</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="card" style="margin-top:16px">
+      <h3 style="margin-top:0">Output</h3>
+      <pre id="output"></pre>
+    </section>
+
+    <footer>
+      Private & offline — your file never leaves your browser.
+    </footer>
+  </div>
+
+  <script>
+    const KEYS = ["title","url","snippet","matched_text","alt"];
+    const lineRe = new RegExp(
+      String.raw`^\s*"?(${KEYS.join("|")})"?\s*:\s*["“]([\s\S]*?)["”]\s*,?\s*$`,
+      "i"
+    );
+
+    const els = {
+      drop: document.getElementById('drop'),
+      paste: document.getElementById('pasteArea'),
+      run: document.getElementById('runBtn'),
+      clear: document.getElementById('clearBtn'),
+      out: document.getElementById('output'),
+      download: document.getElementById('downloadBtn'),
+      dedupe: document.getElementById('dedupe'),
+      normalizeQuotes: document.getElementById('normalizeQuotes'),
+      countAll: document.getElementById('countAll'),
+      countTitle: document.getElementById('countTitle'),
+      countUrl: document.getElementById('countUrl'),
+      countSnippet: document.getElementById('countSnippet'),
+      countMatched: document.getElementById('countMatched'),
+      countAlt: document.getElementById('countAlt'),
+    };
+
+    let fileText = '';
+
+    els.drop.addEventListener('click', () => {
+      const inp = document.createElement('input');
+      inp.type = 'file';
+      inp.accept = '.txt,.log,.md';
+      inp.onchange = () => readFile(inp.files[0]);
+      inp.click();
+    });
+
+    ['dragenter','dragover'].forEach(ev => els.drop.addEventListener(ev, e => {
+      e.preventDefault();
+      els.drop.classList.add('dragover');
+    }));
+    ['dragleave','drop'].forEach(ev => els.drop.addEventListener(ev, e => {
+      e.preventDefault();
+      els.drop.classList.remove('dragover');
+    }));
+
+    els.drop.addEventListener('drop', e => {
+      const f = e.dataTransfer.files && e.dataTransfer.files[0];
+      if (f) readFile(f);
+    });
+
+    function readFile(file){
+      const reader = new FileReader();
+      reader.onload = e => { 
+        fileText = e.target.result || ''; 
+        els.drop.classList.add('added');
+        els.drop.innerHTML = `<div>✅ File added: <strong>${file.name}</strong></div>`;
+      };
+      reader.readAsText(file);
+    }
+
+    function extract() {
+      const src = (fileText && fileText.trim().length) ? fileText : (els.paste.value || '');
+      const lines = src.split(/\r?\n/);
+      const results = {title:[], url:[], snippet:[], matched_text:[], alt:[]};
+      let occurrences = 0;
+
+      for (const line of lines) {
+        const m = line.match(lineRe);
+        if (!m) continue;
+        const key = m[1].toLowerCase();
+        let val = (m[2] || '').trim();
+        if (els.normalizeQuotes.checked) val = val.replace(/[“”]/g, '"');
+        results[key].push(val);
+        occurrences++;
+      }
+
+      if (els.dedupe.checked) {
+        for (const k of KEYS) results[k] = [...new Set(results[k])];
+      }
+
+      let outputText = '';
+      for (const k of KEYS) {
+        for (const v of results[k]) outputText += `${k}: ${v}\n`;
+        outputText += '\n';
+      }
+
+      els.countAll.textContent = occurrences;
+      els.countTitle.textContent = results.title.length;
+      els.countUrl.textContent = results.url.length;
+      els.countSnippet.textContent = results.snippet.length;
+      els.countMatched.textContent = results.matched_text.length;
+      els.countAlt.textContent = results.alt.length;
+
+      els.out.textContent = outputText;
+      setupDownload(outputText, 'extracted.txt');
+    }
+
+    function setupDownload(text, filename) {
+      els.download.onclick = () => {
+        const blob = new Blob([text], {type:'text/plain'});
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url; a.download = filename; a.click();
+        setTimeout(()=>URL.revokeObjectURL(url), 1000);
+      };
+    }
+
+    els.run.addEventListener('click', extract);
+    els.clear.addEventListener('click', () => {
+      fileText = '';
+      els.paste.value = '';
+      els.out.textContent = '';
+      els.drop.classList.remove('added');
+      els.drop.innerHTML = `<div><strong>Drop your <code>.txt</code> file here</strong><br><span class="hint">or click to choose a file, or paste below</span></div>`;
+      els.countAll.textContent = els.countTitle.textContent =
+      els.countUrl.textContent = els.countSnippet.textContent =
+      els.countMatched.textContent = els.countAlt.textContent = '0';
+    });
+  </script>
+</body>
+</html>
